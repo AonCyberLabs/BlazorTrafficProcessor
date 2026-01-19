@@ -56,13 +56,24 @@ public class BTPHttpResponseHandler implements ProxyResponseHandler {
     public ProxyResponseReceivedAction handleResponseReceived(InterceptedResponse interceptedResponse) {
         // Highlight
         if (interceptedResponse.statedMimeType() == MimeType.APPLICATION_UNKNOWN && interceptedResponse.body().length() != 0) {
-            interceptedResponse.annotations().setHighlightColor(HighlightColor.CYAN);
+            HighlightColor highlightColor = getHighlightColor();
+            interceptedResponse.annotations().setHighlightColor(highlightColor);
         }
 
         // Handle Blazor Negotiation
         if (!interceptedResponse.initiatingRequest().url().contains(BTPConstants.NEGOTIATE_URL) || interceptedResponse.statedMimeType() != MimeType.JSON) {
             return ProxyResponseReceivedAction.continueWith(interceptedResponse);
         }
+
+
+        Boolean useWebSocket = this._montoya.persistence().preferences().getBoolean("use_websocket");
+        if(useWebSocket == null)
+            useWebSocket = false; // default value
+        if(useWebSocket){
+            // Do not downgrade if the user has selected to use WebSockets
+            return ProxyResponseReceivedAction.continueWith(interceptedResponse);
+        }
+
         try {
             JSONObject body = new JSONObject(interceptedResponse.bodyToString());
             if (body.has("availableTransports")) {
@@ -102,5 +113,21 @@ public class BTPHttpResponseHandler implements ProxyResponseHandler {
     @Override
     public ProxyResponseToBeSentAction handleResponseToBeSent(InterceptedResponse interceptedResponse) {
         return ProxyResponseToBeSentAction.continueWith(interceptedResponse);
+    }
+
+    /**
+     * Gets the user-selected highlight color from preferences, defaults to CYAN if not set
+     * @return the HighlightColor to use for highlighting Blazor traffic
+     */
+    private HighlightColor getHighlightColor() {
+        try {
+            String savedColor = this._montoya.persistence().preferences().getString("blazor_highlight_color");
+            if (savedColor != null) {
+                return HighlightColor.valueOf(savedColor);
+            }
+        } catch (IllegalArgumentException e) {
+            this._logging.logToError("[-] Invalid highlight color preference, using default CYAN: " + e.getMessage());
+        }
+        return HighlightColor.CYAN; // Default fallback
     }
 }
